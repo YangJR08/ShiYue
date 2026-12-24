@@ -1,0 +1,45 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Android Studio / Kotlin local state
+/.idea/
+.kotlin/
+**/build/
+*.apk
+*.aab
+*.apks
+*.hprof
+*.log
+
+# Signing keys and local secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+key.properties
+secrets.properties
+.env
+.env.*
+google-services.json
+
+# Private test material
+/private-test-data/
+/test-media/
+*.mp4
+*.mov
+*.heic
