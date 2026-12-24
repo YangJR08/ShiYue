@@ -21,4 +21,16 @@ class NavigationTest {
         assertEquals(5, gridIndex(keys,"removed",5))
         assertEquals(6, gridIndex(keys,"removed",20))
     }
+
+    @Test fun pixelRoundTrip() {
+        val map=RowMap(listOf(5,1,8),40,100,2)
+        assertEquals(42,map.offset(1,0))
+        assertEquals(143,map.offset(1,101))
+        assertEquals(144,map.offset(5,0))
+        assertEquals(246,map.offset(6,0))
+        for(pixel in 0 until map.height) {
+            val (index,within)=map.target(pixel)
+            assertEquals(pixel,map.offset(index,within))
+        }
+    }
 }

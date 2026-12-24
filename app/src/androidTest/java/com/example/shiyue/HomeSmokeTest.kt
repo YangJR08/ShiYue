@@ -15,7 +15,7 @@ class HomeSmokeTest {
         ActivityScenario.launch(HomeActivity::class.java).use { scenario ->
             repeat(2) { i ->
                 if (i==1) scenario.recreate()
-                if (ctx.scopeMask()==0) probeNode("选择访问范围") else probeNode("设置")
+                if (ctx.scopeMask()==0) probeNode("选择访问范围") else probeNode("换一月")
                 assertMissing("返回复查")
             }
         }

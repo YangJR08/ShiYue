@@ -1,3 +1,4 @@
 <resources>
-    <string name="app_name">ShiYue</string>
+    <string name="app_name">拾月</string>
+    <string name="sync_note">整理进度仅保存在本机；开启小米云相册同步后，删除操作会同步到云端和其他设备。</string>
 </resources>

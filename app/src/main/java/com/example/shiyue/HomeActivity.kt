@@ -1,5 +1,7 @@
 package com.example.shiyue
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.selection.toggleable
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -14,13 +16,15 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
@@ -36,7 +40,20 @@ class HomeActivity: ComponentActivity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
-        setContent { ShiYueTheme { Surface(Modifier.fillMaxSize()) { Home(model) } } }
+        setContent {
+            ShiYueTheme {
+                val dark=isSystemInDarkTheme()
+                SideEffect {
+                    val controller=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
+                    controller.isAppearanceLightStatusBars=!dark
+                    controller.isAppearanceLightNavigationBars=!dark
+                }
+                val frames=remember(model.mask,model.busy) { Frames() }
+                CompositionLocalProvider(LocalFrames provides frames) {
+                    Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.surface) { Home(model) }
+                }
+            }
+        }
     }
     @Composable private fun Home(m:Organizer) {
         val grant = rememberLauncherForActivityResult(RequestMultiplePermissions()) { m.refresh() }
@@ -66,7 +83,12 @@ class HomeActivity: ComponentActivity() {
                 m.message=""
             }
         }
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val detail=m.page=="detail" && visible.isNotEmpty() && !m.busy && !m.failed && m.mask!=0
+        var entry by remember { mutableStateOf("") }
+        var target by remember(m.focus) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        val secondary=m.page in setOf("settings","overview","review") && !m.busy && !m.failed && m.mask!=0
+        @Composable fun Page(page:String,exit:()->Unit) {
+        Column(Modifier.fillMaxSize().then(if(detail || (secondary && page=="grid")) Modifier.clearAndSetSemantics {} else Modifier)) {
             if (m.busy) {
                 Center { CircularProgressIndicator(); Text(if (m.pending.isEmpty()) "正在核对本机媒体…" else "等待系统结果…") }
                 return@Column
@@ -85,32 +107,29 @@ class HomeActivity: ComponentActivity() {
                 TextButton(onClick={ resolve=true }) { Text("上次请求有 ${m.pending.size} 项需要核对 ›",color=MaterialTheme.colorScheme.error) }
             }
             if (m.page=="detail" && visible.isEmpty()) LaunchedEffect(Unit) { m.page="grid" }
-            if (m.page=="detail" && visible.isNotEmpty()) {
-                Viewer(m,visible) { back() }
-                return@Column
-            }
-            val isReview = m.page=="review"
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                if (m.page!="grid" || picked.isNotEmpty()) TextButton(onClick={back()}) { Text("返回") }
+
+            if (page=="settings") { Options(m,ask,settings) { exit() }; return@Column }
+            val isReview = page=="review"
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                if ((!detail && page!="grid") || picked.isNotEmpty()) Tool(Glyph.Back,bg=MaterialTheme.colorScheme.surfaceContainer) { exit() }
                 Text(when {
                     picked.isNotEmpty() -> "已选 ${picked.size}"
                     isReview -> "待删除 · ${review.size}"
-                    m.page=="overview" -> "月份总览"
-                    m.page=="settings" -> "整理范围"
+                    page=="overview" -> "月份总览"
                     else -> title(m.month)+" ⌄"
-                },Modifier.weight(1f).clickable(enabled=m.page=="grid" && picked.isEmpty()){m.page="overview"}.padding(6.dp),
-                    fontSize=26.sp,fontWeight=FontWeight.SemiBold)
-                if (m.page=="grid" && picked.isEmpty()) TextButton(onClick={m.page="settings"}) { Text("设置") }
+                },Modifier.weight(1f).clickable(enabled=page=="grid" && picked.isEmpty()){m.page="overview"}.padding(6.dp),
+                    fontSize=28.sp,fontWeight=FontWeight.SemiBold)
+                if ((detail || page=="grid") && picked.isEmpty()) Tool(Glyph.Settings,bg=MaterialTheme.colorScheme.surfaceContainer) { m.page="settings" }
             }
-            if (m.page=="overview") { Overview(m); return@Column }
-            if (m.page=="settings") { Options(m,ask,settings); return@Column }
+            if (page=="overview") { Overview(m); return@Column }
+
             val count = list.count { it.video }
             if (m.month.isNotBlank()) Text(if (isReview) "本月共 ${list.size} 项 · 点按移出 · "+Formatter.formatFileSize(this@HomeActivity,review.sumOf{it.row.size})
                 else "${list.size-count} 张照片  ·  $count 个视频  ·  "+(if (completeScope(m.mask)) "本机可读" else "部分授权"),
                 Modifier.padding(start=18.dp,bottom=10.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp)
             val entries = if (isReview) review else visible
             val readonly = m.month in m.done || m.pending.isNotEmpty()
-            Box(Modifier.weight(1f)) {
+            GlassScene(video=false,home=true,media={
                 if (entries.isEmpty()) Center {
                     Text(when {
                         isReview -> "清单已空"
@@ -123,17 +142,17 @@ class HomeActivity: ComponentActivity() {
                         Text(if (review.isEmpty()) "月份总览" else "查看待删除")
                     }
                 } else key(m.month,isReview) {
-                    Gallery(entries,picked,m,isReview,{ item ->
+                    Gallery(entries,picked,m,isReview,detail,entry,{target=it},{ item ->
                         when {
                             isReview -> m.unmark(item.key)
                             picked.isNotEmpty() -> picked=if (item.key in picked) picked-item.key else picked+item.key
-                            else -> { m.focus = item.key; m.page="detail" }
+                            else -> { entry=item.key; m.focus = item.key; m.page="detail" }
                         }
                     },{ if (!readonly && !isReview) picked=picked+it.key })
                 }
-            }
-            Surface(shape=RoundedCornerShape(28.dp),tonalElevation=5.dp,modifier=Modifier.fillMaxWidth().padding(10.dp)) {
-                Row(Modifier.padding(5.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
+            }) { dock ->
+              dock {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically) {
                     when {
                         picked.isNotEmpty() -> Button(onClick={ m.mark(visible.filter { it.key in picked }); picked=emptySet() }) { Text("标记待删除 · ${picked.size}") }
                         m.month in m.done -> Button(onClick={m.reopen()}) { Text("重新开启本月") }
@@ -142,14 +161,23 @@ class HomeActivity: ComponentActivity() {
                             Button(onClick={confirm=true},enabled=!readonly) { Text("完成本月") }
                         }
                         else -> {
-                            TextButton(onClick={m.random()}) { Text("换一月") }
-                            if (review.isNotEmpty()) TextButton(onClick={m.undo()}) { Text("撤销") }
-                            TextButton(onClick={m.page="review"},enabled=review.isNotEmpty()) { Text("待删除 ${review.size}") }
+                            TextButton(onClick={m.random()}) { Text("换一月",color=MaterialTheme.colorScheme.onSurface) }
+                            if (review.isNotEmpty()) Tool(Glyph.Undo) { m.undo() }
+                            TextButton(onClick={m.page="review"},enabled=review.isNotEmpty()) { Text("待删除 ${review.size}",color=MaterialTheme.colorScheme.onSurface.copy(if(review.isEmpty()) .5f else 1f)) }
                             Button(onClick={if (review.isEmpty()) confirm=true else m.page="review"},enabled=list.isNotEmpty() && !readonly) { Text("完成") }
                         }
                     }
                 }
+              }
             }
+        }
+        }
+        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+            Page(if(detail) "detail" else "grid") { back() }
+            if(secondary) key(m.page) {
+                PageOverlay({back()}) { exit -> Page(m.page,exit) }
+            }
+            if(detail) DetailOverlay(m,visible) { target }
         }
         if (resolve && !m.busy) AlertDialog(onDismissRequest={resolve=false},title={Text("请先核对系统相册与回收站")},
             text={Text("不可见不代表已删除。确认后仅清除这批未决标记，不删除、不重试、不完成月份。仍需处理的项目请重新选择。")},
@@ -166,7 +194,7 @@ class HomeActivity: ComponentActivity() {
                 text={Text("${title(m.month)} 共 ${list.size} 项 · "+Formatter.formatFileSize(this@HomeActivity,frozen.sumOf { it.row.size })+
                     when { n>2000 -> "\n请先将清单缩小到 2000 项以内。"
                         n==0 -> "\n只更新整理进度。"
-                        else -> "\n将请求系统移入回收站。已同步内容可能从云端和其他设备一并移除，空间不一定立即释放。"
+                        else -> "\n将请求系统移入回收站。开启小米云相册同步后，删除操作会同步到云端和其他设备。空间不一定立即释放。"
                     })},
                 confirmButton={TextButton(enabled=n<=2000 && frozen==review && !m.busy && reviewedMonth==m.month && unchanged(reviewedList,list,reviewedMask,m.mask),onClick={
                     confirm=null
@@ -190,7 +218,12 @@ class HomeActivity: ComponentActivity() {
     val keys=(m.groups.keys+m.done+m.started).sortedDescending()
     val total=m.groups.size
     val complete=m.groups.keys.count {it in m.done}
-    Text("当前范围  $complete / $total  个月已完成",Modifier.padding(18.dp))
+    Column(Modifier.fillMaxWidth().padding(16.dp).background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(24.dp)).padding(22.dp)) {
+        Text("已整理月份",color=MaterialTheme.colorScheme.onPrimaryContainer)
+        Text("$complete / $total",fontSize=32.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onPrimaryContainer)
+        Spacer(Modifier.height(12.dp))
+        LinearProgressIndicator(progress={complete.toFloat()/total.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
+    }
     LazyColumn {
         keys.groupBy {it.take(4)}.forEach { (year,months) ->
             item { Text(if (year.toIntOrNull()!=null) year+" 年" else "其他",Modifier.padding(16.dp),fontWeight=FontWeight.Bold) }
@@ -203,27 +236,93 @@ class HomeActivity: ComponentActivity() {
                     else -> "未开始"
                 }
                 ListItem(headlineContent={Text(title(k))},supportingContent={Text("${m.groups[k]?.size ?: 0} 项")},
-                    trailingContent={Text(status)},modifier=Modifier.clickable(enabled=k in m.groups){m.open(k)})
+                    colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),trailingContent={Text(status,color=if(k in m.done) Color(0xff239674) else MaterialTheme.colorScheme.primary)},modifier=Modifier.padding(horizontal=16.dp,vertical=3.dp).clip(RoundedCornerShape(18.dp)).clickable(enabled=k in m.groups){m.open(k)})
             }
         }
     }
 }
 
-@Composable private fun Options(m:Organizer,ask:()->Unit,settings:()->Unit) {
+@Composable private fun Options(m:Organizer,ask:()->Unit,settings:()->Unit,back:()->Unit) {
+    val totals=remember(m.all){m.all.groupingBy{it.album}.eachCount()}
     val albums=remember(m.all){m.all.distinctBy {it.album}.sortedBy {it.name}}
-    LazyColumn {
-        item {
-            Text("网格长按多选，大图横滑标记，上下滑动浏览。所有删除都需复查。",Modifier.padding(16.dp))
-            Text("整理进度仅保存在本机。开启小米云相册同步后，删除操作可能同步到云端和其他设备。",Modifier.padding(horizontal=16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (completeScope(m.mask)) "本机媒体访问" else "仅统计已授权媒体",Modifier.padding(16.dp))
-            Row { TextButton(onClick=ask){Text("调整授权")}; TextButton(onClick=settings){Text("系统设置")}; TextButton(onClick={m.refresh()}){Text("刷新")} }
-            ListItem(headlineContent={Text("包含视频")},trailingContent={Switch(m.videos,{m.configure(m.excluded,it)})})
-            Text("关闭相册或视频会移除相应的待删标记。",Modifier.padding(16.dp))
+    val palette=MaterialTheme.colorScheme
+    val muted=if(isSystemInDarkTheme()) Color(0xffa4acbd) else Color(0xff848da4)
+    val card=RoundedCornerShape(22.dp)
+    val label=Modifier.padding(start=16.dp,top=20.dp,bottom=9.dp)
+    GlassScene(video=false,header=true,media={
+        LazyColumn(Modifier.fillMaxSize().background(if(isSystemInDarkTheme()) palette.surface else Color(0xfff3f3f3)),contentPadding=PaddingValues(start=13.dp,end=13.dp,top=70.dp,bottom=30.dp)) {
+            item {
+                Text("媒体访问",label,color=muted,fontSize=15.sp)
+                Column(Modifier.clip(card).background(palette.surfaceContainer)) {
+                    ActionRow("调整授权",if(completeScope(m.mask)) "本机照片和视频" else "仅限已授权的照片和视频",ask)
+                    ActionRow("系统设置",null,settings)
+                    ActionRow("刷新媒体列表",null) { m.refresh() }
+                }
+                Text("整理范围",label,color=muted,fontSize=15.sp)
+                Row(Modifier.fillMaxWidth().background(palette.surfaceContainer,card).padding(16.dp),
+                    verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end=12.dp)) {
+                        Text("包含视频",fontSize=18.sp,fontWeight=FontWeight.Medium)
+                        Text("关闭视频或相册会移除对应的待删标记。",fontSize=15.sp,lineHeight=23.sp,color=palette.onSurfaceVariant)
+                    }
+                    SettingSwitch(m.videos,{m.configure(m.excluded,it)})
+                }
+                if(albums.isNotEmpty()) Text("参与整理的相册",label,color=muted,fontSize=15.sp)
+            }
+            itemsIndexed(albums,key={_,a->a.album}) { index,a ->
+                val top=if(index==0) 22.dp else 0.dp
+                val bottom=if(index==albums.lastIndex) 22.dp else 0.dp
+                Row(Modifier.fillMaxWidth().background(palette.surfaceContainer,RoundedCornerShape(top,top,bottom,bottom))
+                    .padding(horizontal=16.dp,vertical=15.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end=12.dp)) {
+                        Text(a.name,fontSize=18.sp,fontWeight=FontWeight.Medium)
+                        Text(if(a.album.substringAfter('/').trimEnd('/')==a.name) "本机 · ${totals[a.album]} 项" else a.album.substringAfter('/'),
+                            fontSize=15.sp,color=palette.onSurfaceVariant)
+                    }
+                    SettingSwitch(a.album !in m.excluded,{m.configure(if(it) m.excluded-a.album else m.excluded+a.album,m.videos)})
+                }
+            }
+            item {
+                Text("整理与同步",label,color=muted,fontSize=15.sp)
+                Column(Modifier.fillMaxWidth().background(palette.surfaceContainer,card).padding(16.dp)) {
+                    Text(stringResource(R.string.sync_note),fontSize=15.sp,lineHeight=23.sp)
+                    Text("长按缩略图多选。大图横滑标记，上滑看下一项，下滑看上一项。删除前请复查。",
+                        Modifier.padding(top=12.dp),color=palette.onSurfaceVariant,fontSize=15.sp,lineHeight=23.sp)
+                }
+            }
         }
-        items(albums,key={it.album}) { a ->
-            ListItem(headlineContent={Text(a.name)},supportingContent={Text(a.album)}, trailingContent={
-                Switch(a.album !in m.excluded,{m.configure(if (it) m.excluded-a.album else m.excluded+a.album,m.videos)})
-            })
+    }) { bar ->
+        bar {
+            Box(Modifier.fillMaxWidth().padding(horizontal=13.dp,vertical=8.dp),contentAlignment=Alignment.CenterStart) {
+                Tool(Glyph.Back,bg=palette.surfaceContainer.copy(.7f),click=back)
+                Text("设置",Modifier.align(Alignment.Center),fontSize=20.sp,fontWeight=FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable private fun ActionRow(title:String,summary:String?,click:()->Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick=click).heightIn(min=64.dp).padding(horizontal=16.dp,vertical=12.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title,fontSize=18.sp,fontWeight=FontWeight.Medium)
+            if(summary!=null) Text(summary,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=15.sp)
+        }
+        Text("›",fontSize=26.sp,color=MaterialTheme.colorScheme.onSurface.copy(.36f))
+    }
+}
+
+@Composable private fun SettingSwitch(checked:Boolean,change:(Boolean)->Unit) {
+    val x by androidx.compose.animation.core.animateDpAsState(if(checked) 25.dp else 3.dp)
+    val tint by androidx.compose.animation.animateColorAsState(when {
+        checked -> Color(0xff3982ff)
+        isSystemInDarkTheme() -> Color(0xff505157)
+        else -> Color(0xffe5e5e5)
+    })
+    Box(Modifier.size(52.dp,48.dp).toggleable(checked,role=androidx.compose.ui.semantics.Role.Switch,onValueChange=change),
+        contentAlignment=Alignment.Center) {
+        Box(Modifier.size(52.dp,30.dp).background(tint,RoundedCornerShape(15.dp))) {
+            Spacer(Modifier.offset(x,3.dp).size(24.dp).background(Color.White,RoundedCornerShape(12.dp)))
         }
     }
 }
