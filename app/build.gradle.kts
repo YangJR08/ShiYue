@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.shiyue"
         minSdk = 30
         targetSdk = 37
-        versionCode = 10
-        versionName = "1.7.1-preview"
+        versionCode = 11
+        versionName = "1.7.2-preview"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.text.format.Formatter
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts.*
@@ -40,9 +41,12 @@ class HomeActivity: ComponentActivity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced=false
+        window.isStatusBarContrastEnforced=false
         setContent {
             ShiYueTheme {
-                val dark=isSystemInDarkTheme()
+                val dark=isSystemInDarkTheme() || model.page=="detail"
                 SideEffect {
                     val controller=androidx.core.view.WindowCompat.getInsetsController(window,window.decorView)
                     controller.isAppearanceLightStatusBars=!dark
@@ -172,13 +176,16 @@ class HomeActivity: ComponentActivity() {
             }
         }
         }
-        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        )) {
             Page(if(detail) "detail" else "grid") { back() }
             if(secondary) key(m.page) {
                 PageOverlay({back()}) { exit -> Page(m.page,exit) }
             }
-            if(detail) DetailOverlay(m,visible) { target }
         }
+        // Media fills the window. Only interactive controls reserve system insets.
+        if(detail) DetailOverlay(m,visible) { target }
         if (resolve && !m.busy) AlertDialog(onDismissRequest={resolve=false},title={Text("请先核对系统相册与回收站")},
             text={Text("不可见不代表已删除。确认后仅清除这批未决标记，不删除、不重试、不完成月份。仍需处理的项目请重新选择。")},
             confirmButton={TextButton(onClick={resolve=false;m.acknowledge()}){Text("已人工核对")}},
@@ -224,7 +231,7 @@ class HomeActivity: ComponentActivity() {
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(progress={complete.toFloat()/total.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
     }
-    LazyColumn {
+    LazyColumn(contentPadding=PaddingValues(bottom=WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding())) {
         keys.groupBy {it.take(4)}.forEach { (year,months) ->
             item { Text(if (year.toIntOrNull()!=null) year+" 年" else "其他",Modifier.padding(16.dp),fontWeight=FontWeight.Bold) }
             items(months) { k ->
@@ -250,7 +257,7 @@ class HomeActivity: ComponentActivity() {
     val card=RoundedCornerShape(22.dp)
     val label=Modifier.padding(start=16.dp,top=20.dp,bottom=9.dp)
     GlassScene(video=false,header=true,media={
-        LazyColumn(Modifier.fillMaxSize().background(if(isSystemInDarkTheme()) palette.surface else Color(0xfff3f3f3)),contentPadding=PaddingValues(start=13.dp,end=13.dp,top=70.dp,bottom=30.dp)) {
+        LazyColumn(Modifier.fillMaxSize().background(if(isSystemInDarkTheme()) palette.surface else Color(0xfff3f3f3)),contentPadding=PaddingValues(start=13.dp,end=13.dp,top=70.dp,bottom=30.dp+WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding())) {
             item {
                 Text("媒体访问",label,color=muted,fontSize=15.sp)
                 Column(Modifier.clip(card).background(palette.surfaceContainer)) {

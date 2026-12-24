@@ -101,7 +101,8 @@ internal fun gridIndex(keys:List<String>, key:String, fallback:Int) =
         }
     }
     Box(Modifier.fillMaxSize()) {
-    LazyVerticalGrid(GridCells.Fixed(4),state=grid,contentPadding=PaddingValues(bottom=100.dp),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
+    val bottomInset=WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    LazyVerticalGrid(GridCells.Fixed(4),state=grid,contentPadding=PaddingValues(bottom=100.dp+bottomInset),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)) {
         days.forEach { (day,group) ->
             item(key=day,span={GridItemSpan(maxLineSpan)}) {Text(day.replace("-"," / "),Modifier.onSizeChanged { header=it.height }.padding(horizontal=18.dp,vertical=12.dp),fontSize=14.sp,fontWeight=FontWeight.Medium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
             items(group,key={it.key}) { item ->
@@ -123,7 +124,7 @@ internal fun gridIndex(keys:List<String>, key:String, fallback:Int) =
             }
         }
     }
-    if(!detail) Box(Modifier.fillMaxSize().padding(bottom=96.dp)) { FastScroll(grid,dates,counts,header) }
+    if(!detail) Box(Modifier.fillMaxSize().padding(bottom=96.dp+bottomInset)) { FastScroll(grid,dates,counts,header) }
     }
 }
 
@@ -332,15 +333,18 @@ internal fun gridIndex(keys:List<String>, key:String, fallback:Int) =
             })
             if(bars) {
                 val glass=Color(0xff202127).copy(alpha=.66f)
-                Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(.48f),Color.Transparent))).padding(16.dp)) {
+                Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(16.dp)) {
                     Tool(Glyph.Back,Color.White,glass,click=back)
-                    Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Column(Modifier.align(Alignment.Center).glaze(glass,RoundedCornerShape(24.dp))
+                        .padding(horizontal=16.dp,vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                         Text(item.date.replace("-"," / "),color=Color.White,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
                         Text("${index+1} / ${items.size}",color=Color.White.copy(.8f),fontSize=13.sp)
                     }
                 }
                 if(item.video) {
-                    Row(Modifier.align(Alignment.BottomCenter).padding(horizontal=14.dp)
+                    Row(Modifier.align(Alignment.BottomCenter).windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                    ).padding(horizontal=14.dp)
                         .padding(bottom=14.dp+72.dp*undoAlpha)
                         .glaze(glass,RoundedCornerShape(32.dp)).padding(6.dp),
                         verticalAlignment=Alignment.CenterVertically) {

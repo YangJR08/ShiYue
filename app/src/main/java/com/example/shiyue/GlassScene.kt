@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
                 else -> .57f
             }
             Box(Modifier.align(if(header) Alignment.TopCenter else Alignment.BottomCenter)
+                .then(if(header) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)))
                 .padding(if(header) 0.dp else 14.dp).graphicsLayer { alpha=dockAlpha }.shadow(if(header) 0.dp else 10.dp,shape).clip(shape)
                 .pointerInput(Unit) { awaitPointerEventScope { while(true) awaitPointerEvent() } }
                 .onGloballyPositioned { offset=origin-it.positionInRoot() }) {

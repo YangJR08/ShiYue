@@ -77,3 +77,10 @@ PowerShell 7 运行 ./Verify-P0.ps1 -Emulator emulator-5582，构建通过，44 
 1.7.1-preview（10）· P3-02。Gallery.kt 在放大状态下等待单指移动超过系统触摸阈值才接管平移，保留轻触给双击检测。
 
 PowerShell 7 运行 ./Verify-P0.ps1 -Emulator emulator-5582，构建通过、44 项单测通过、Lint 0 错误 31 警告、设备测试 5 项通过 2 项条件跳过。API 37 模拟器合成图，ADB 双击放大再双击、放大平移再双击，两次还原的画面区域像素哈希与初始一致，放大和平移画面分别不同，始终为第 1/4 项。小米 15 adb -d install -r -t 安装后 SHA-256 一致、启动成功。未操作真机媒体，真机多指体验待测。
+
+## 系统栏沉浸
+
+1.7.2-preview（11）· P3-02、P5-01。HomeActivity、Gallery、GlassScene 分离媒体区域与控件安全边距，保留系统手势条。日期使用局部背景代替横向渐变。
+
+PowerShell 7 运行 ./Verify-P0.ps1 -Emulator emulator-5582。构建、44 项单测通过，Lint 0 错误、31 警告，设备测试 5 项通过、2 项条件跳过。API 37 手势导航模拟器 540 × 1200，纯灰图双击放大，旧版 x=125、y=12/34 的红通道为 128/68，新版 y=12、34、56、87、140、550、1150、1185 均为 128。42 项网格截图可见手势条下方缩略图。USB 手机未连接，真机表现待测。
+后续通过无线 ADB 在小米 15 执行 install -r -t 成功，versionName 为 1.7.2-preview，已安装 APK 与本地 SHA-256 一致，启动返回 ok。真机视觉效果待复核。
