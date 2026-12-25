@@ -100,7 +100,7 @@ internal fun ComponentActivity.SingleTrial(close: () -> Unit) {
 
     BackHandler { if (!busy || !locked) close() }
     Text("单张回收站测试 · 本机仅一次", style = MaterialTheme.typography.titleLarge)
-    Text("可能同步移除云端及另一台设备上的 F。仅限已在三端核过的测试样本。系统弹窗若不是一张指定照片，请取消。")
+    Text("可能同步移除小米云相册和同账号同步设备上的 F。仅限已核对的测试样本。系统弹窗若不是一张指定照片，请取消。")
     Text(message)
     val reviewed = page
     if (!locked && !busy && reviewed == null) {

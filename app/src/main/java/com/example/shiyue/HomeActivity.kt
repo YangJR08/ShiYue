@@ -64,6 +64,9 @@ class HomeActivity: ComponentActivity() {
         val system = rememberLauncherForActivityResult(StartIntentSenderForResult()) {
             m.settle(receipt(it.resultCode,it.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)==true))
         }
+        val restoreSystem=rememberLauncherForActivityResult(StartIntentSenderForResult()) {
+            m.restoreResult(receipt(it.resultCode,it.data?.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)==true))
+        }
         val ask = { grant.launch(permissions()) }
         val settings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName"))) }
         var confirm by remember { mutableStateOf<Boolean?>(null) }
@@ -76,6 +79,7 @@ class HomeActivity: ComponentActivity() {
         fun back() {
             when {
                 picked.isNotEmpty() -> picked = emptySet()
+                m.page=="trash" -> m.page="settings"
                 m.page=="detail" -> m.page="grid"
                 else -> { m.page="grid"; if (m.month !in m.groups) m.random() }
             }
@@ -90,11 +94,15 @@ class HomeActivity: ComponentActivity() {
         val detail=m.page=="detail" && visible.isNotEmpty() && !m.busy && !m.failed && m.mask!=0
         var entry by remember { mutableStateOf("") }
         var target by remember(m.focus) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        val secondary=m.page in setOf("settings","overview","review") && !m.busy && !m.failed && m.mask!=0
+        val secondary=m.page in setOf("settings","overview","review","trash") && (!m.busy || m.refreshing) && !m.failed && m.mask!=0
         @Composable fun Page(page:String,exit:()->Unit) {
         Column(Modifier.fillMaxSize().then(if(detail || (secondary && page=="grid")) Modifier.clearAndSetSemantics {} else Modifier)) {
-            if (m.busy) {
-                Center { CircularProgressIndicator(); Text(if (m.pending.isEmpty()) "正在核对本机媒体…" else "等待系统结果…") }
+            if (m.busy && !m.refreshing) {
+                Center { CircularProgressIndicator(); Text(when {
+                    m.restoring -> "正在请求恢复…"
+                    m.batch.isNotEmpty() -> "等待系统确认…"
+                    else -> "正在加载照片和视频…"
+                }) }
                 return@Column
             }
             if (m.mask==0 || m.failed) {
@@ -112,6 +120,13 @@ class HomeActivity: ComponentActivity() {
             }
             if (m.page=="detail" && visible.isEmpty()) LaunchedEffect(Unit) { m.page="grid" }
 
+            if (page=="trash") {
+                TrashPage(m,exit) { item -> m.restore(item) { request ->
+                    check(lifecycle.currentState==Lifecycle.State.RESUMED)
+                    restoreSystem.launch(request)
+                } }
+                return@Column
+            }
             if (page=="settings") { Options(m,ask,settings) { exit() }; return@Column }
             val isReview = page=="review"
             Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -129,7 +144,7 @@ class HomeActivity: ComponentActivity() {
 
             val count = list.count { it.video }
             if (m.month.isNotBlank()) Text(if (isReview) "本月共 ${list.size} 项 · 点按移出 · "+Formatter.formatFileSize(this@HomeActivity,review.sumOf{it.row.size})
-                else "${list.size-count} 张照片  ·  $count 个视频  ·  "+(if (completeScope(m.mask)) "本机可读" else "部分授权"),
+                else "${list.size-count} 张照片  ·  $count 个视频"+(if (completeScope(m.mask)) "" else "  ·  部分授权"),
                 Modifier.padding(start=18.dp,bottom=10.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp)
             val entries = if (isReview) review else visible
             val readonly = m.month in m.done || m.pending.isNotEmpty()
@@ -180,8 +195,11 @@ class HomeActivity: ComponentActivity() {
             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         )) {
             Page(if(detail) "detail" else "grid") { back() }
-            if(secondary) key(m.page) {
-                PageOverlay({back()}) { exit -> Page(m.page,exit) }
+            if(secondary) {
+                if(m.page=="trash") Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).clearAndSetSemantics {}) {
+                    Options(m,ask,settings) {}
+                }
+                key(m.page) { PageOverlay({back()}) { exit -> Page(m.page,exit) } }
             }
         }
         // Media fills the window. Only interactive controls reserve system insets.
@@ -201,7 +219,7 @@ class HomeActivity: ComponentActivity() {
                 text={Text("${title(m.month)} 共 ${list.size} 项 · "+Formatter.formatFileSize(this@HomeActivity,frozen.sumOf { it.row.size })+
                     when { n>2000 -> "\n请先将清单缩小到 2000 项以内。"
                         n==0 -> "\n只更新整理进度。"
-                        else -> "\n将请求系统移入回收站。开启小米云相册同步后，删除操作会同步到云端和其他设备。空间不一定立即释放。"
+                        else -> "\n将请求系统移入回收站。开启小米云相册同步后，已同步的照片和视频也会从云端及同一小米账号下开启相册同步的其他设备移除。空间不一定立即释放。"
                     })},
                 confirmButton={TextButton(enabled=n<=2000 && frozen==review && !m.busy && reviewedMonth==m.month && unchanged(reviewedList,list,reviewedMask,m.mask),onClick={
                     confirm=null
@@ -222,6 +240,7 @@ class HomeActivity: ComponentActivity() {
 }
 
 @Composable private fun Overview(m:Organizer) {
+    val marked=remember(m.marks) { m.marks.toHashSet() }
     val keys=(m.groups.keys+m.done+m.started).sortedDescending()
     val total=m.groups.size
     val complete=m.groups.keys.count {it in m.done}
@@ -242,7 +261,11 @@ class HomeActivity: ComponentActivity() {
                     in m.started -> "清理中"
                     else -> "未开始"
                 }
-                ListItem(headlineContent={Text(title(k))},supportingContent={Text("${m.groups[k]?.size ?: 0} 项")},
+                val entries=m.groups[k].orEmpty()
+                val count=remember(entries,marked) { entries.count { it.key in marked } }
+                ListItem(headlineContent={Text(title(k))},supportingContent={
+                    Text(if(count==0) "${entries.size} 项" else "${entries.size} 项 · 待删除 $count")
+                },
                     colors=ListItemDefaults.colors(containerColor=MaterialTheme.colorScheme.surfaceContainer),trailingContent={Text(status,color=if(k in m.done) Color(0xff239674) else MaterialTheme.colorScheme.primary)},modifier=Modifier.padding(horizontal=16.dp,vertical=3.dp).clip(RoundedCornerShape(18.dp)).clickable(enabled=k in m.groups){m.open(k)})
             }
         }
@@ -261,9 +284,16 @@ class HomeActivity: ComponentActivity() {
             item {
                 Text("媒体访问",label,color=muted,fontSize=15.sp)
                 Column(Modifier.clip(card).background(palette.surfaceContainer)) {
-                    ActionRow("调整授权",if(completeScope(m.mask)) "本机照片和视频" else "仅限已授权的照片和视频",ask)
-                    ActionRow("系统设置",null,settings)
-                    ActionRow("刷新媒体列表",null) { m.refresh() }
+                    val full=completeScope(m.mask)
+                    ActionRow("管理访问权限",if(full) "已允许访问所有照片和视频" else "仅可访问部分照片或视频",settings)
+                    if(!full && android.os.Build.VERSION.SDK_INT>=34 && m.mask and 4!=0)
+                        ActionRow("重新选择照片和视频",null,ask)
+                    if(m.refreshing) {
+                        Text("正在加载照片和视频…",Modifier.padding(16.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else ActionRow("刷新媒体列表",null) { m.refresh(manual=true) }
+                    ActionRow("拍摄时间",m.dateStatus) { if(!m.busy) m.refresh(manual=true) }
+                    ActionRow("回收站","查看和恢复本机已删除的照片和视频") { if(!m.busy) m.page="trash" }
                 }
                 Text("整理范围",label,color=muted,fontSize=15.sp)
                 Row(Modifier.fillMaxWidth().background(palette.surfaceContainer,card).padding(16.dp),

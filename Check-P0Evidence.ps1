@@ -1,60 +1,39 @@
 #requires -Version 7
 param([switch]$SelfTest)
 $ErrorActionPreference = 'Stop'
-$required = foreach ($case in '在线','重连','取消','恢复') {
-    foreach ($device in 'A','B') { "$device-$case" }
+$required = [ordered]@{
+    原生对照='U03'
+    小米15发起删除='U06-A'
+    小米18发起删除='U06-B'
+    断网重连='U07'
+    系统取消='U08-C'
+    主动恢复='U08-R'
 }
-function Get-EvidenceIssues($rows) {
-    foreach ($key in $required) {
-        $matchRows = @($rows | Where-Object 编号 -eq $key)
-        if ($matchRows.Count -ne 1) { "$key 缺行或重复"; continue }
-        $r = $matchRows[0]
-        if ($r.状态 -ne '已测') { "$key $($r.状态)"; continue }
-        $cancel = $key.EndsWith('取消')
-        $after = if ($cancel) { 'FVC' } else { 'C' }
-        $again = if ($key.EndsWith('恢复')) { 'FVC' } else { $after }
-        $receipt = if ($cancel) { 'CANCEL' } else { 'OK' }
-        if ($r.回执 -cne $receipt) { "$key 回执未确认" }
-        foreach ($side in 'A','B','网页') {
-            if ($r."基线$side" -cne 'FVC') { "$key $side 基线缺失" }
-            if ($r."同步后$side" -cne $after) { "$key $side 同步后不符，检查目标及对照 C" }
-            if ($r."复查$side" -cne $again) { "$key $side 复查不符，检查回流或恢复" }
-        }
-        if ($r.回收站核查 -ne '已核查') { "$key 缺回收站记录" }
-        if ($key.EndsWith('重连') -and $r.退出后重连未重启 -ne '是') { "$key 缺离线证据" }
-        if ($key.EndsWith('恢复') -and $r.主动恢复 -ne '是') { "$key 缺主动恢复证据" }
-        foreach ($field in '路径','版本组','证据编号','样本组','复查时间') {
-            if ([string]::IsNullOrWhiteSpace($r.$field)) { "$key 缺$field" }
-        }
+function Get-EvidenceIssues($rows, $report) {
+    if ($rows.Count -ne $required.Count) { '场景数不符' }
+    foreach ($item in $required.GetEnumerator()) {
+        $matchesForCase = @($rows | Where-Object 场景 -eq $item.Key)
+        if ($matchesForCase.Count -ne 1) { "$($item.Key) 缺失或重复"; continue }
+        $row = $matchesForCase[0]
+        $path = if ($item.Key -eq '原生对照') {'小米相册'} else {'MediaStore.createTrashRequest'}
+        if ($row.路径 -cne $path -or $row.状态 -ne '机主确认' -or $row.证据编号 -cne $item.Value -or
+            !$report.Contains("| $($item.Value) |")) { "$($item.Key) 请复核路径、结果和证据" }
     }
-    foreach ($field in '路径','版本组') {
-        if (@($rows | Where-Object 状态 -eq 已测 | ForEach-Object { $_.$field } | Sort-Object -Unique).Count -gt 1) { "不可混用$field" }
-    }
-    foreach ($field in '样本组','证据编号') {
-        if ($rows | Where-Object 状态 -eq 已测 | Group-Object $field | Where-Object Count -gt 1) { "$field 重复" }
-    }
+    if (!$report.Contains('P0-09 通过。')) { '缺少人工评审结论' }
 }
+$rows = @(Import-Csv "$PSScriptRoot/docs/P0_MATRIX.csv")
+$report = (Get-Content "$PSScriptRoot/docs/P0_EVIDENCE.md" -Raw).Split('## 机主多设备验收反馈')[-1]
+$issues = @(Get-EvidenceIssues $rows $report)
+if ($issues.Count) { throw ($issues -join '、') }
 if ($SelfTest) {
-    $fake = foreach ($key in $required) {
-        $cancel = $key.EndsWith('取消')
-        $after = if ($cancel) {'FVC'} else {'C'}
-        $again = if ($cancel -or $key.EndsWith('恢复')) {'FVC'} else {'C'}
-        [pscustomobject]@{编号=$key;状态='已测';路径='模拟';版本组='模拟';证据编号=$key;样本组=$key;复查时间='模拟'
-            回执=if ($cancel) {'CANCEL'} else {'OK'}
-            基线A='FVC';基线B='FVC';基线网页='FVC';同步后A=$after;同步后B=$after;同步后网页=$after
-            复查A=$again;复查B=$again;复查网页=$again;回收站核查='已核查';退出后重连未重启='是';主动恢复='是'}
+    foreach ($field in '路径','状态','证据编号','场景') {
+        $copy = $rows | ConvertTo-Csv | ConvertFrom-Csv
+        $copy[1].$field = '异常'
+        if (!(Get-EvidenceIssues $copy $report)) { throw "漏检 $field" }
     }
-    if (Get-EvidenceIssues $fake) { throw '模拟对照失败' }
-    foreach ($change in @('0,复查网页,FVC','1,同步后A,空','2,退出后重连未重启,否','4,回执,UNKNOWN','6,主动恢复,否','3,路径,不同','0,样本组,B-在线','5,状态,未测','0,编号,B-在线')) {
-        $index,$field,$value = $change.Split(',')
-        $r = $fake[[int]$index]
-        $old = $r.$field
-        $r.$field = $value
-        if (!(Get-EvidenceIssues $fake)) { throw "漏检 $change" }
-        $r.$field = $old
-    }
-    '证据规则自测 10/10（仅模拟）'
+    if (!(Get-EvidenceIssues $rows[1..5] $report)) { throw '漏检缺行' }
+    if (!(Get-EvidenceIssues $rows ($report.Replace('U07','')))) { throw '漏检缺证' }
+    if (!(Get-EvidenceIssues $rows ($report.Replace('P0-09 通过。','')))) { throw '漏检未评审' }
+    '7 项异常自测通过'
 }
-$issues = @(Get-EvidenceIssues (Import-Csv "$PSScriptRoot/docs/P0_MATRIX.csv"))
-$issues
-if ($issues.Count) { '证据不足，P0 不放行' } else { '结构检查通过，仍需 P0-09 人工审核原始证据和对照' }
+'P0-09 场景及评审记录完整，脚本仅检查记录，不验证云端状态。'

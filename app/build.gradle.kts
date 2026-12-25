@@ -10,20 +10,23 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.shiyue"
+        applicationId = "app.shiyue.gallery"
         minSdk = 30
         targetSdk = 37
-        versionCode = 11
-        versionName = "1.7.2-preview"
+        versionCode = 18
+        versionName = "1.10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            versionNameSuffix = "-preview"
+        }
         release {
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                // Scoped R8 caused IllegalAccessError during AndroidX startup on API 37.
+                enable = false
             }
         }
     }
@@ -52,4 +55,7 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) {
+    it.applicationId.set("com.example.shiyue")
 }

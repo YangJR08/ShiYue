@@ -32,7 +32,7 @@ internal fun swipeIndex(index:Int, count:Int, dy:Float) =
 internal fun gridIndex(keys:List<String>, key:String, fallback:Int) =
     keys.indexOf(key).takeIf { it >= 0 } ?: fallback.coerceIn(0,keys.lastIndex.coerceAtLeast(0))
 
-@Composable private fun Picture(item:Media,large:Boolean,ready:(Boolean)->Unit={}) {
+@Composable internal fun Picture(item:Media,large:Boolean,ready:(Boolean)->Unit={}) {
     val frames=LocalFrames.current
     val resolver=LocalContext.current.contentResolver
     val notify by rememberUpdatedState(ready)

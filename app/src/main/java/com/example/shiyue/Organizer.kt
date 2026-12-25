@@ -7,6 +7,26 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 
+// Resolve only against the current authorized snapshot. Never infer identity from a month suffix.
+internal fun resumeMonth(groups:Map<String,List<Media>>,done:Set<String>,marks:List<String>,last:String?):String? {
+    if(marks.isEmpty()) return null
+    val order=marks.withIndex().associate { it.value to it.index }
+    var latest=-1
+    var candidate:String?=null
+    for((key,items) in groups) {
+        if(key in done) continue
+        for(item in items) {
+            val rank=order[item.key] ?: continue
+            if(key==last) return key
+            if(rank>latest) {
+                latest=rank
+                candidate=key
+            }
+        }
+    }
+    return candidate
+}
+
 internal class Organizer(app: Application): AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("months_v1",0)
     private val library = Library(app)
@@ -49,6 +69,7 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
         prefs.edit().putString("anchor$month",id).putInt("gridIndex$month",index).putInt("offset$month",dy).apply()
     }
     fun open(key: String) {
+        if(key.isNotBlank() && key !in done) prefs.edit().putString("lastMonth",key).apply()
         month = key
         focus = ""
         gridPosition = prefs.getInt("gridIndex$key",0)
@@ -97,11 +118,75 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
         message = "范围已更新，取消了 ${n-marks.size} 个标记"
         if (month !in groups) month = ""
     }
-    fun refresh() {
+    var refreshing by mutableStateOf(false)
+        private set
+    var restoring by mutableStateOf(false)
+        private set
+    private var restoreTarget:Media?=null
+
+    suspend fun loadTrash(expected:Int)=withContext(Dispatchers.IO) { library.scan(expected,trashOnly=true) }
+
+    fun restore(item:Media, launch:(IntentSenderRequest)->Unit) {
+        if(busy || pending.isNotEmpty() || page!="trash") return
+        val expected=mask
+        restoring=true
+        busy=true
+        viewModelScope.launch {
+            try {
+                val request=withContext(Dispatchers.IO) { library.prepareRestore(item,expected) }
+                check(!deferredRefresh && getApplication<Application>().scopeMask()==expected)
+                restoreTarget=item
+                launch(request)
+            } catch(e:CancellationException) { throw e }
+            catch(_:Exception) {
+                restoreTarget=null
+                restoring=false
+                busy=false
+                message="无法恢复，请在系统相册的回收站核对"
+                refresh()
+            }
+        }
+    }
+
+    fun restoreResult(result:Receipt) {
+        val target=restoreTarget
+        restoreTarget=null
+        if(target==null) { message="请在系统相册核对恢复结果"; return }
+        restoring=false
+        busy=false
+        if(result==Receipt.OK) refresh(restored=target)
+        else {
+            message=if(result==Receipt.CANCEL) "已取消恢复" else "请在系统相册核对恢复结果"
+            refresh()
+        }
+    }
+
+    var dateStatus by mutableStateOf("首次读取拍摄时间可能需要几分钟")
+        private set
+    private var indexing:Job?=null
+
+    private fun updateDates(items:List<Media>,expected:Int) {
+        indexing=viewModelScope.launch {
+            try {
+                val changes=withContext(Dispatchers.IO) {
+                    library.index.build(items,expected) { count ->
+                        dateStatus="正在核对拍摄时间 · $count / ${items.size}"
+                    }
+                }
+                dateStatus=if(changes>0) "已校正 $changes 项日期，点此刷新月份" else "已核对拍摄时间，点此刷新"
+            } catch(e:CancellationException) { throw e }
+            catch(_:Exception) { dateStatus="核对中断，点此重新加载" }
+        }
+    }
+
+    fun refresh(manual:Boolean=false,restored:Media?=null) {
         if (busy) { deferredRefresh = true; return }
+        indexing?.cancel()
         deferredRefresh = false
         val app = getApplication<Application>()
+        val previous=mask
         mask = app.scopeMask()
+        refreshing=manual && previous==mask && mask!=0
         if (mask == 0) {
             all = emptyList(); groups = emptyMap(); page = "grid"; return
         }
@@ -109,13 +194,26 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
         failed = false
         viewModelScope.launch {
             try {
-                all = withContext(Dispatchers.IO) { library.scan(mask) }
+                val oldJob=indexing
+                all = withContext(Dispatchers.IO) {
+                    oldJob?.join()
+                    library.index.load(java.time.ZoneId.systemDefault())
+                    library.scan(mask)
+                }
+                updateDates(all,mask)
                 regroup()
-                if (month !in groups && page == "grid") random()
+                if (month !in groups && page == "settings") month=""
+                if (month !in groups && page == "grid") {
+                    val resume=resumeMonth(groups,done,marks,prefs.getString("lastMonth",null))
+                    if(resume!=null) open(resume) else random()
+                }
+                if(restored!=null) message=if(all.any { restoredMatch(restored,it) }) "已恢复到本机相册" else "请在系统相册核对恢复结果"
+                else if(manual) message="照片和视频已刷新"
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed = true; all = emptyList(); groups = emptyMap() }
             finally {
                 busy = false
+                refreshing=false
                 if (deferredRefresh) refresh()
             }
         }
@@ -182,13 +280,18 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
         if (items.isEmpty()) { message = "请人工核对上次请求"; return }
         viewModelScope.launch {
             val ok = if (result==Receipt.OK) withContext(Dispatchers.IO) {
-                items.filter { library.trashed(it) }.mapTo(hashSetOf()){it.key}
+                library.confirmedTrash(items)
             } else emptySet()
             val outcome = reconcile(pending,result,ok,finishing)
             marks = marks.filterNot { it in outcome.verified }
             pending = outcome.unresolved
             save()
-            message = if (result==Receipt.OK) "本机已核实 ${ok.size} 项，待核对 ${pending.size} 项" else result.label
+            message = when {
+                result==Receipt.CANCEL -> "已取消删除，待删除清单已保留"
+                result!=Receipt.OK -> result.label
+                pending.isEmpty() -> "${ok.size} 项已移入本机回收站"
+                else -> "已移入本机回收站 ${ok.size} 项，另有 ${pending.size} 项需要核对"
+            }
             if (ok.size==items.size) {
                 page = "grid"
                 if (outcome.complete) complete(groups[month].orEmpty().filterNot { it.key in ok })

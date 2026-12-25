@@ -84,10 +84,10 @@ internal class OneTrial(private val context: Context) {
 }
 
 enum class Receipt(val label: String) {
-    CANCEL("系统返回取消，需核对三端无变化"),
-    FAILED("启动系统请求失败"),
-    OK("系统返回 OK，逐项结果和小米同步待核对"),
-    UNKNOWN("结果未知，先核对三端，勿重复提交")
+    CANCEL("已取消删除"),
+    FAILED("无法打开系统确认窗口"),
+    OK("系统已确认，请查看本机回收站"),
+    UNKNOWN("删除结果暂不确定，请先查看本机相册和回收站，勿重复提交")
 }
 
 fun receipt(code: Int, launchFailed: Boolean) = when {
