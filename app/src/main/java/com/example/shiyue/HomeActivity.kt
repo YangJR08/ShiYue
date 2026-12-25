@@ -37,7 +37,7 @@ class HomeActivity: ComponentActivity() {
     private val model by viewModels<Organizer>()
     override fun onResume() {
         super.onResume()
-        model.refresh()
+        model.refresh(resuming=true)
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -52,7 +52,7 @@ class HomeActivity: ComponentActivity() {
                     controller.isAppearanceLightStatusBars=!dark
                     controller.isAppearanceLightNavigationBars=!dark
                 }
-                val frames=remember(model.mask,model.busy) { Frames() }
+                val frames=remember(model.mask,model.busy && !model.warmResume) { Frames() }
                 CompositionLocalProvider(LocalFrames provides frames) {
                     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.surface) { Home(model) }
                 }
@@ -91,7 +91,7 @@ class HomeActivity: ComponentActivity() {
                 m.message=""
             }
         }
-        val detail=m.page=="detail" && visible.isNotEmpty() && !m.busy && !m.failed && m.mask!=0
+        val detail=m.page=="detail" && visible.isNotEmpty() && (!m.busy || m.warmResume) && !m.failed && m.mask!=0
         var entry by remember { mutableStateOf("") }
         var target by remember(m.focus) { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         val secondary=m.page in setOf("settings","overview","review","trash") && (!m.busy || m.refreshing) && !m.failed && m.mask!=0
@@ -288,10 +288,10 @@ class HomeActivity: ComponentActivity() {
                     ActionRow("管理访问权限",if(full) "已允许访问所有照片和视频" else "仅可访问部分照片或视频",settings)
                     if(!full && android.os.Build.VERSION.SDK_INT>=34 && m.mask and 4!=0)
                         ActionRow("重新选择照片和视频",null,ask)
-                    if(m.refreshing) {
+                    if(m.refreshing && !m.warmResume) {
                         Text("正在加载照片和视频…",Modifier.padding(16.dp))
                         LinearProgressIndicator(Modifier.fillMaxWidth())
-                    } else ActionRow("刷新媒体列表",null) { m.refresh(manual=true) }
+                    } else ActionRow("刷新媒体列表",null) { if(!m.busy) m.refresh(manual=true) }
                     ActionRow("拍摄时间",m.dateStatus) { if(!m.busy) m.refresh(manual=true) }
                     ActionRow("回收站","查看和恢复本机已删除的照片和视频") { if(!m.busy) m.page="trash" }
                 }

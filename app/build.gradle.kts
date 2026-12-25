@@ -13,8 +13,8 @@ android {
         applicationId = "app.shiyue.gallery"
         minSdk = 30
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.10.1"
+        versionCode = 19
+        versionName = "1.10.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

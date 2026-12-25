@@ -179,14 +179,19 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
         }
     }
 
-    fun refresh(manual:Boolean=false,restored:Media?=null) {
+    var warmResume by mutableStateOf(false)
+        private set
+
+    fun refresh(manual:Boolean=false,restored:Media?=null,resuming:Boolean=false) {
         if (busy) { deferredRefresh = true; return }
         indexing?.cancel()
         deferredRefresh = false
         val app = getApplication<Application>()
         val previous=mask
         mask = app.scopeMask()
-        refreshing=manual && previous==mask && mask!=0
+        // Partial grants may change their visible set without changing the permission bits.
+        warmResume=resuming && previous==mask && completeScope(mask) && !failed && all.isNotEmpty()
+        refreshing=warmResume || (manual && previous==mask && mask!=0)
         if (mask == 0) {
             all = emptyList(); groups = emptyMap(); page = "grid"; return
         }
@@ -214,6 +219,7 @@ internal class Organizer(app: Application): AndroidViewModel(app) {
             finally {
                 busy = false
                 refreshing=false
+                warmResume=false
                 if (deferredRefresh) refresh()
             }
         }
