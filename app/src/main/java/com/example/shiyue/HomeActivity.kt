@@ -16,6 +16,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.*
@@ -239,6 +240,17 @@ class HomeActivity: ComponentActivity() {
     }
 }
 
+internal fun overviewStartIndex(years: Collection<List<String>>, current: String): Int {
+    var header = 0
+    for (months in years) {
+        val index = months.indexOf(current)
+        // Keep the year heading visible for the first month in a group.
+        if (index >= 0) return if (index == 0) header else header + 1 + index
+        header += 1 + months.size
+    }
+    return 0
+}
+
 @Composable private fun Overview(m:Organizer) {
     val marked=remember(m.marks) { m.marks.toHashSet() }
     val keys=(m.groups.keys+m.done+m.started).sortedDescending()
@@ -250,8 +262,10 @@ class HomeActivity: ComponentActivity() {
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator(progress={complete.toFloat()/total.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth())
     }
-    LazyColumn(contentPadding=PaddingValues(bottom=WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding())) {
-        keys.groupBy {it.take(4)}.forEach { (year,months) ->
+    val years = keys.groupBy { it.take(4) }
+    val state = rememberLazyListState(initialFirstVisibleItemIndex = overviewStartIndex(years.values, m.month))
+    LazyColumn(state=state,contentPadding=PaddingValues(bottom=WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding())) {
+        years.forEach { (year,months) ->
             item { Text(if (year.toIntOrNull()!=null) year+" 年" else "其他",Modifier.padding(16.dp),fontWeight=FontWeight.Bold) }
             items(months) { k ->
                 val status=when(k) {

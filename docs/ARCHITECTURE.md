@@ -1,6 +1,6 @@
 # 工程架构与开发边界
 
-拾月 1.10.2 使用 Kotlin、Compose、AndroidViewModel 和单应用模块。以下按实际代码列出职责。
+拾月 1.10.3 使用 Kotlin、Compose、AndroidViewModel 和单应用模块。以下按实际代码列出职责。
 
 | 组件 | 已实现的职责 |
 |---|---|
