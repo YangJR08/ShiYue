@@ -55,6 +55,6 @@ P0-04 历史单项初筛已结束，以下范围仅作留档，不授权后续�
 
 2026-12-26 · P1-03。小米[权限列表](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1518)列出云相册读取 scope 11000。[快速接入指南](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=1512)要求应用申请具体接口并经审核。未确认拾月拥有该权限或公开可用的全库分页、预览与原件读取契约，第三阶段暂缓。不接入私有协议，不收集账号或凭据。
 
-按 [Android CloudMediaProvider 契约](https://developer.android.com/reference/android/provider/CloudMediaProvider)通过系统选择器取得选定项目的只读访问。选择器可显示的内容随系统实现、提供器设置及网络而变化。普通应用不能用此接口自动遍历云库。系统没有支持的照片选择器时使用 AndroidX 提供的文件选择回退。只读预览不改变 P0 批量回收站范围。
+1.10.0 曾按 [Android CloudMediaProvider 契约](https://developer.android.com/reference/android/provider/CloudMediaProvider)通过系统选择器取得选定项目的只读访问。选择器可显示的内容随系统实现、提供器设置及网络而变化。普通应用不能用此接口自动遍历云库。系统没有支持的照片选择器时使用 AndroidX 提供的文件选择回退。只读预览不改变 P0 批量回收站范围。
 
 1.10.1 起按用户决定移除系统选择器云媒体预览。以上为历史调查。
